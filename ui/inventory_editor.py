@@ -61,6 +61,17 @@ def try_change(action, *args, **kwargs):
     return False
 
 
+def amount_now(name, unit, fallback):
+    """Look up how much of an item there is after a change."""
+    try:
+        row = inventory.get_item(name, unit=unit)
+    except (ValueError, inventory.InventoryError, sqlite3.Error, OSError):
+        row = None
+    if row:
+        return amount_text(row["quantity"], row["unit"])
+    return fallback
+
+
 # ----- Screen 1: the list of items -----
 
 def row_html(row):
@@ -106,7 +117,7 @@ def list_view(rows):
                 arrow_col.button(
                     ":material/chevron_right:", key="item_" + str(row["id"]),
                     help="Change " + row["display_name"],
-                    on_click=show_item, args=(row,),
+                    on_click=show_item, args=(row,), width="stretch",
                 )
 
     st.button("+ Add an item", key="inventory_add", width="stretch", on_click=show_add)
@@ -114,40 +125,87 @@ def list_view(rows):
 
 # ----- Screen 2: change one item -----
 
-def item_view(row):
-    """Change one item's amount and expiry dates, or remove it."""
+def will_merge(row, rows, new_name):
+    """True if renaming to new_name would combine this item with another one."""
+    try:
+        target = inventory.normalize_name(new_name)
+    except (ValueError, inventory.InventoryError):
+        return False
+    for other in rows:
+        same_unit = (other["unit"] or "") == (row["unit"] or "")
+        if other["id"] != row["id"] and other["name"] == target and same_unit:
+            return True
+    return False
+
+
+def item_view(row, rows):
+    """Change one item's name, amount and expiry dates, or remove it."""
     st.button(":material/arrow_back: My inventory", key="inventory_back", type="tertiary", on_click=back_to_list)
-    st.subheader(row["display_name"])
 
     # The key includes when the item was last changed, so the boxes refresh after a change
     version = "{}_{}".format(row["id"], row["updated_at"])
 
+    # The name box, with a short hint above it. Click the box to rename the item.
+    st.caption("Tap the name to rename it")
+    typed_name = st.text_input(
+        "Item name", value=row["display_name"], key="rename_" + version,
+        label_visibility="collapsed",
+    )
+
+    # How much you have, with the unit when there is one (3, not 3.00)
     label = "How much you have" + (" (" + row["unit"] + ")" if row["unit"] else "")
     quantity = st.number_input(
-        label, min_value=0.0, value=float(row["quantity"]), step=1.0, key="qty_" + version
+        label, min_value=0.0, value=float(row["quantity"]), step=1.0, format="%g",
+        key="qty_" + version,
     )
 
     # One expiry date for each purchase (from #28)
-    st.markdown("**Expiry dates**")
+    batches = row["batches"]
+    st.markdown("**Expiry dates**" if len(batches) > 1 else "**Expiry date**")
+    if len(batches) > 1:
+        st.caption("Each purchase can have its own date.")
     dates = {}
-    for batch in row["batches"]:
+    for number, batch in enumerate(batches, start=1):
         old = date.fromisoformat(batch["expires_on"]) if batch["expires_on"] else None
+        if len(batches) == 1:
+            date_label = "Expiry date"
+        else:
+            date_label = "Purchase {} · {}".format(number, amount_text(batch["quantity"], row["unit"]))
         chosen = st.date_input(
-            "Expiry date for " + amount_text(batch["quantity"], row["unit"]),
-            value=old, key="date_{}_{}".format(batch["id"], version),
+            date_label, value=old, key="date_{}_{}".format(batch["id"], version),
+            label_visibility="collapsed" if len(batches) == 1 else "visible",
         )
         if chosen != old:
             dates[batch["id"]] = chosen
 
     if st.button("Save changes", type="primary", width="stretch", key="inventory_save"):
+        new_name = typed_name.strip()
+        if new_name == "":
+            st.error("Please type a name for this item.")
+            return
+
+        renamed = new_name != row["display_name"]
+        merging = renamed and will_merge(row, rows, new_name)
         new_quantity = None if quantity == row["quantity"] else quantity
-        if new_quantity is None and not dates:
+
+        if not renamed and new_quantity is None and not dates:
             st.rerun()  # nothing changed, just close
-        if try_change(inventory.edit_item, row["name"], new_quantity, dates, unit=row["unit"] or ""):
-            finish(
-                "Updated " + row["display_name"] + ". You have "
-                + amount_text(quantity, row["unit"]) + "."
-            )
+
+        unit = row["unit"] or ""
+        if try_change(
+            inventory.edit_item, row["name"], new_quantity, dates, unit=unit,
+            new_name=new_name if renamed else None,
+        ):
+            now = amount_now(new_name, unit, amount_text(quantity, row["unit"]))
+            if merging:
+                finish(
+                    "Renamed to " + new_name + " and combined it with the " + new_name
+                    + " you already had. You have " + now + "."
+                )
+            elif renamed:
+                finish("Renamed " + row["display_name"] + " to " + new_name + ". You have " + now + ".")
+            else:
+                finish("Updated " + row["display_name"] + ". You have " + now + ".")
 
     if st.button("Remove " + row["display_name"], type="tertiary", key="inventory_remove"):
         if try_change(inventory.remove_item, row["name"], row["unit"] or ""):
@@ -162,7 +220,9 @@ def add_view():
     st.subheader("Add an item")
 
     name = st.text_input("Item name", key="add_name")
-    quantity = st.number_input("How many", min_value=0.01, value=1.0, step=1.0, key="add_quantity")
+    quantity = st.number_input(
+        "How many", min_value=0.01, value=1.0, step=1.0, format="%g", key="add_quantity"
+    )
     unit = st.text_input("Unit (optional)", placeholder="e.g. gallon", key="add_unit")
     expiry = st.date_input("Expiry date (optional)", value=None, key="add_expiry")
 
@@ -195,7 +255,7 @@ def inventory_dialog():
         chosen = st.session_state.get("inventory_item")
         for row in rows:
             if row["id"] == chosen:
-                item_view(row)
+                item_view(row, rows)
                 return
 
     if view == "add":

@@ -279,13 +279,23 @@ def show_review():
 
 def add_reminder():
     """Add a "Heads up" bubble to the chat when something expires soon.
-    It's only added again when the reminder changes, so it doesn't repeat."""
+    It's only added again when a different item or date starts expiring,
+    so renaming an item or changing how many you have doesn't repeat it."""
     try:
         rows = expiring_items(REMINDER_DAYS)
     except (sqlite3.Error, OSError):
         return
     if not rows:
         return
+
+    # What is expiring: each date and how many are due then (names and ids are left out,
+    # so renaming an item doesn't count as a new reminder)
+    expiring = sorted((row["expires_on"], row["due"]) for row in rows)
+
+    if st.session_state.get("last_reminder") == expiring:
+        return
+    st.session_state.last_reminder = expiring
+
     text = "; ".join(
         # Say how much is due when only part of the stock is
         row["display_name"]
@@ -294,9 +304,7 @@ def add_reminder():
         + " " + expiry_text(row["expires_on"])
         for row in rows
     )
-    if st.session_state.get("last_reminder") != text:
-        st.session_state.last_reminder = text
-        st.session_state.messages.append(new_message("reminder", text))
+    st.session_state.messages.append(new_message("reminder", text))
 
 
 # Remember the conversation and any receipt waiting to be reviewed

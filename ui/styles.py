@@ -200,7 +200,6 @@ def flag_text(text):
     st.markdown('<p class="flag-text">' + html.escape(text) + "</p>", unsafe_allow_html=True)
 
 
-
 def apply_extra_styles():
     """Styles for the reminder, the Undo link and the My inventory pop-up.
     Uses only the color names above, so any color changes made there carry over."""
@@ -245,12 +244,14 @@ def apply_extra_styles():
         "[class*='st-key-item_'] button:focus-visible { outline: 2px solid " + DEEP_BLUE + "; }"
         # Outlined buttons when hovered or selected: stay white, with a soft deep blue ring
         ".stButton button[data-testid='stBaseButton-secondary']:hover,"
-        " .stButton button[data-testid='stBaseButton-secondary']:focus-visible,"        " .stButton button[data-testid='stBaseButton-secondary']:active {"
+        " .stButton button[data-testid='stBaseButton-secondary']:focus-visible,"
+        " .stButton button[data-testid='stBaseButton-secondary']:active {"
         " background-color: " + BACKGROUND + " !important; border-color: " + DEEP_BLUE + " !important;"
         " box-shadow: 0 0 0 3px " + DEEP_BLUE + "4D !important; }"
         "</style>"
     )
     st.markdown(rules, unsafe_allow_html=True)
+
 
 def reminder_bubble(text, time=""):
     """Show a warm tan "Heads up" bubble with an expiry reminder."""
