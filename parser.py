@@ -40,7 +40,10 @@ def ocr_image(image):
 # product such as "2 @ 1.99 TOMATOES 3.98" must NOT modify the previous item.
 FOLLOWING_QUANTITY = re.compile(
     r"(?i)^\s*(\d{1,2})\s*(?:(?:EA|E4|64|PCS?)\s*(?:@|6|a)?|(?:@|x))"
-    r"\s*\$?(\d+[.,]\d{2})(?:\s*/\s*(?:EA|EACH|LB|PCS?))?\s*$"
+    r"\s*\$?(\d+[.,]\d{2})"
+    r"(?:(?:\s*/\s*|\s+)(?:EA|EACH|LB|PCS?))?"
+    r"(?:\s+\$?\d+[.,]\d{2})?"  # optional printed extended total
+    r"(?:\s+[A-Z])?\.?\s*$"  # optional flag or final punctuation
 )
 # Some retailers print an entire product on one line with the quantity and unit
 # price first. Keep it as its OWN product rather than treating it as a detail line.
@@ -54,8 +57,8 @@ PAYMENT_SUMMARY = re.compile(
     r"(?i)^\s*(?:(?:CASH|EBT(?:\s+FOOD)?|SNAP|AMEX|VISA|MASTERCARD|"
     r"DISCOVER|DEBIT|CREDIT)(?:\s+(?:FOOD|CREDIT|DEBIT))?\s+"
     r"(?:TEND(?:ER)?|PAY(?:MENT)?|PAID|RECEIVED)\b|"
-    r"CHANGE(?:\s+DUE)?\b|SUB\s*TOTAL\b|"
-    r"TOTAL(?:\s+DUE|\s+AMOUNT)?(?=\s*(?:[$\d]|$))|"
+    r"CHANGE(?:\s+DUE)?(?=\s+\$?\d+[.,]\d{2}\b)|SUB\s*TOTAL\b|"
+    r"TOTAL(?:\s+DUE|\s+AMOUNT)?(?=\s+\$?\d+[.,]\d{2}\b)|"
     r"TAX(?=\s*(?:[$\d.(]|$)))"
 )
 
@@ -121,19 +124,21 @@ def parse_lines(text):
                                  'price': f'{total_price:.2f}'})
                     continue
         # Receipt quantity detail printed *below* the purchased item.
-        qty_line = FOLLOWING_QUANTITY.match(line)
-        if qty_line and rows:
-            qty = int(qty_line.group(1))
-            unit_price = float(qty_line.group(2).replace(',', '.'))
-            previous = rows[-1]
-            try:
-                total = float(previous['price'])
-            except (ValueError, TypeError):
-                total = -1
-            # Only attach quantity if extended total matches, avoiding
-            # linking an unrelated fee or number to the previous item.
-            if 1 < qty <= 100 and abs(total - qty * unit_price) <= 0.03:
-                previous['quantity'] = qty
+        qty_line = FOLLOWING_QUANTITY.fullmatch(line)
+        if qty_line:
+            # Quantity-only lines are not products, even if they appear first.
+            # Never allow their unit price to be parsed as a fake grocery.
+            if rows:
+                qty = int(qty_line.group(1))
+                unit_price = float(qty_line.group(2).replace(',', '.'))
+                previous = rows[-1]
+                try:
+                    total = float(previous['price'])
+                except (ValueError, TypeError):
+                    total = -1
+                # Only attach quantity if the preceding total matches.
+                if 1 < qty <= 100 and abs(total - qty * unit_price) <= 0.03:
+                    previous['quantity'] = qty
             continue
         if (len(line) < 4 or SKIP.search(line) or NON_PRODUCT.search(line)
                 or is_label_line(line) or TAX_LINE.search(line)):
