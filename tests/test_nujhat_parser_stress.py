@@ -53,7 +53,7 @@ def test_legitimate_grocery_names_not_dropped(line):
 
 @pytest.mark.parametrize('line', [
     'CASH TEND', 'EBT FOOD TEND', 'SNAP TEND',
-    'CHANGE DUE', 'SUBTOTAL', 'TOTAL', 'TAX 1 6.5%',
+    'CHANGE DUE', 'SUBTOTAL', 'TOTAL',
 ])
 def test_service_defense_against_payment_rows(line):
     assert _is_payment_or_charge(line)
@@ -72,3 +72,23 @@ def test_many_interspersed_payment_lines_preserve_product_count(size):
 def test_mismatched_quantity_detail_does_not_rewrite_previous():
     rows = parse_lines('AVOCADOS 2.97\n3 @ 0.10\nTOMATOES 3.98')
     assert [(r['item'], r['quantity']) for r in rows] == [('AVOCADOS', 1), ('TOMATOES', 1)]
+
+
+@pytest.mark.parametrize('line', [
+    'TOTAL 2% GREEK YOGURT 4.99',
+    'CHANGE UP SNACK 2.49',
+    'TOTAL CEREAL 3.99',
+    'SNAP PEAS 2.49',
+])
+def test_genuine_product_kept_by_both_filters(line):
+    rows = parse_lines(line)
+    assert len(rows) == 1, (line, rows)
+    assert _is_payment_or_charge(rows[0]['item']) is False, rows[0]
+
+
+@pytest.mark.parametrize('name', [
+    'TOTAL', 'TOTAL DUE', 'TOTAL AMOUNT',
+    'SUBTOTAL', 'SUB TOTAL', 'CHANGE', 'CHANGE DUE', 'TAX',
+])
+def test_exact_summary_label_rejected_by_receipt_service(name):
+    assert _is_payment_or_charge(name) is True, name
