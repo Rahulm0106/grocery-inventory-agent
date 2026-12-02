@@ -65,6 +65,11 @@ def stock():
     return {r["name"]: r["quantity"] for r in inv.list_items()}
 
 
+def reminders(at):
+    """The "Heads up" messages in the chat so far."""
+    return [m for m in at.session_state["messages"] if m["role"] == "reminder"]
+
+
 def test_change_quantity_and_date_then_undo():
     inv.add_item("Milk", 3)
     at = open_screen("item", inv.get_item("milk")["id"])
@@ -98,6 +103,50 @@ def test_invalid_new_item_changes_nothing():
     press(at, "Add item")
     assert stock() == {}
     assert at.error[0].value == "Please type the item's name."
+
+
+def test_reminder_shows_once_and_not_again_after_a_rename():
+    tomorrow = date.today() + timedelta(days=1)
+    inv.add_item("Milk", 1, expires_on=tomorrow)
+    at = open_app()
+    assert len(reminders(at)) == 1
+
+    # Running the page again doesn't repeat it
+    at.run()
+    assert len(reminders(at)) == 1
+
+    # Renaming the item doesn't repeat it either
+    inv.edit_item("milk", unit="", new_name="Oat milk")
+    at.run()
+    assert len(reminders(at)) == 1
+
+    # Once nothing is expiring, the same reminder can show again later
+    inv.remove_item("oat milk", "")
+    at.run()
+    inv.add_item("Milk", 1, expires_on=tomorrow)
+    at.run()
+    assert len(reminders(at)) == 2
+
+
+def test_rename_into_an_existing_item_combines_them():
+    inv.add_item("Milk", 2)
+    inv.add_item("Oat milk", 1)
+    at = open_screen("item", inv.get_item("oat milk")["id"])
+    next(t for t in at.text_input if t.label == "Item name").set_value("Milk")
+    press(at, "Save changes")
+    assert stock() == {"milk": 3}
+    assert at.session_state["inventory_done"] == (
+        "Renamed to Milk and combined it with the Milk you already had. You have 3."
+    )
+
+
+def test_zero_amount_removes_the_item():
+    inv.add_item("Milk", 3)
+    at = open_screen("item", inv.get_item("milk")["id"])
+    next(n for n in at.number_input if n.label == "How much you have").set_value(0.0)
+    press(at, "Save changes")
+    assert stock() == {}
+    assert at.session_state["inventory_done"] == "Removed Milk from your inventory."
 
 
 def test_fingerprint_ignores_order_but_not_quantity():

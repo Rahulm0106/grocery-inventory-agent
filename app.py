@@ -286,6 +286,8 @@ def add_reminder():
     except (sqlite3.Error, OSError):
         return
     if not rows:
+        st.session_state.last_reminder = None  # nothing expiring now, so a later one shows again
+
         return
 
     # What is expiring: each date and how many are due then (names and ids are left out,

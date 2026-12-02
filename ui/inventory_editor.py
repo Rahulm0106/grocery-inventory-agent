@@ -152,7 +152,8 @@ def item_view(row, rows):
         label_visibility="collapsed",
     )
 
-    # How much you have, with the unit when there is one (3, not 3.00)
+    # How much you have, with the unit when there is one (3, not 3.00).
+    # Setting it to 0 and saving removes the item.
     label = "How much you have" + (" (" + row["unit"] + ")" if row["unit"] else "")
     quantity = st.number_input(
         label, min_value=0.0, value=float(row["quantity"]), step=1.0, format="%g",
@@ -182,6 +183,12 @@ def item_view(row, rows):
         new_name = typed_name.strip()
         if new_name == "":
             st.error("Please type a name for this item.")
+            return
+
+        # 0 means they don't have any left, so remove the item
+        if quantity == 0:
+            if try_change(inventory.remove_item, row["name"], row["unit"] or ""):
+                finish("Removed " + row["display_name"] + " from your inventory.")
             return
 
         renamed = new_name != row["display_name"]

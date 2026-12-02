@@ -202,7 +202,9 @@ def flag_text(text):
 
 def apply_extra_styles():
     """Styles for the reminder, the Undo link and the My inventory pop-up.
-    Uses only the color names above, so any color changes made there carry over."""
+    Uses the color names above, plus a few extra shades: light tan backgrounds,
+    dark tan text, a light gray divider and gray small text."""
+        
     rules = (
         "<style>"
         # Reminder bubble (warm tan, on the left)
